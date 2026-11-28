@@ -58,7 +58,10 @@ if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   dbInstance = initializeFirestore(
     app,
-    { localCache: memoryLocalCache() },
+    {
+      localCache: memoryLocalCache(),
+      experimentalAutoDetectLongPolling: true,
+    },
     FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
       ? FIRESTORE_DATABASE_ID
       : undefined

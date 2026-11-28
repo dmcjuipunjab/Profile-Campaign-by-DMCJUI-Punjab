@@ -47,7 +47,9 @@ export default function App() {
 
   const handleDownloadComplete = useCallback(async (): Promise<void> => {
     const updatedCount = await incrementSupporterCount();
-    setSupportersCount(updatedCount);
+    if (typeof updatedCount === 'number') {
+      setSupportersCount(updatedCount);
+    }
   }, []);
 
   return (

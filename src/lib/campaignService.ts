@@ -244,7 +244,7 @@ export function subscribeSupporterCount(
  * document creation (0 -> 1) and concurrent updates (N -> N + 1) succeed atomically
  * in a single round trip without read-before-write races or update-on-missing errors.
  */
-export async function incrementSupporterCount(): Promise<number> {
+export async function incrementSupporterCount(): Promise<number | null> {
   clearLegacyStatsStorage();
 
   if (!isFirebaseConfigured || !db) {
@@ -272,11 +272,15 @@ export async function incrementSupporterCount(): Promise<number> {
       FIRESTORE_TIMEOUT_MS
     );
 
-    const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
-    if (snap.exists() && typeof snap.data()?.count === 'number') {
-      return Math.max(0, Math.floor(snap.data().count));
+    try {
+      const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
+      if (snap.exists() && typeof snap.data()?.count === 'number') {
+        return Math.max(0, Math.floor(snap.data().count));
+      }
+    } catch {
+      // onSnapshot listener updates the live count automatically
     }
-    return 1;
+    return null;
   } catch (error) {
     if (isQuotaError(error)) {
       await triggerQuotaCooldown();

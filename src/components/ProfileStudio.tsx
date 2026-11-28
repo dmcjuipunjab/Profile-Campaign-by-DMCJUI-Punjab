@@ -560,6 +560,9 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         await onDownloadComplete();
       } catch (counterErr) {
         console.error('Failed to increment global supporter counter:', counterErr);
+        setExportError(
+          'Your photo downloaded, but the live supporter counter could not reach Firestore.'
+        );
       }
     } catch (err) {
       console.error('Export PNG failed:', err);
