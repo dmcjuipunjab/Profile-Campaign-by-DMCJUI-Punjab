@@ -6,4 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+data/
 public/assets/frames/
