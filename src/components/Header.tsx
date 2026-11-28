@@ -1,12 +1,8 @@
 interface HeaderProps {
-  supportersCount: number;
   onNavigateStudio: () => void;
 }
 
-export function Header({
-  supportersCount,
-  onNavigateStudio,
-}: HeaderProps) {
+export function Header({ onNavigateStudio }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 h-16 bg-[#FAF9F6]/92 backdrop-blur-md border-b border-[#E4E7E2]">
       <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-8">
@@ -33,18 +29,6 @@ export function Header({
             Profile Studio
           </a>
         </nav>
-
-        <div
-          aria-label="Live supporters count"
-          className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-white border border-[#E4E7E2] shrink-0 whitespace-nowrap"
-        >
-          <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider text-[#B08D57] whitespace-nowrap">
-            SUPPORTERS
-          </span>
-          <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-[#064E3B]">
-            {supportersCount.toLocaleString()}
-          </span>
-        </div>
       </div>
     </header>
   );

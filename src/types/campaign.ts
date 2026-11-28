@@ -5,39 +5,6 @@ export interface CampaignConfig {
   meta: string;
   activeFrameUrl: string;
   slideUrls: string[];
-  updatedAt?: number;
-  updatedBy?: string;
-}
-
-export interface SupporterStats {
-  count: number;
-  updatedAt?: number;
-}
-
-export interface CampaignFrame {
-  id: string;
-  name: string;
-  url: string;
-  storagePath?: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  createdAt?: number;
-  createdBy?: string;
-}
-
-export interface GalleryImage {
-  id: string;
-  title: string;
-  url: string;
-  storagePath: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  mimeType: 'image/jpeg';
-  includedInSlider: boolean;
-  createdAt?: number;
-  createdBy?: string;
 }
 
 export interface CutoutBounds {

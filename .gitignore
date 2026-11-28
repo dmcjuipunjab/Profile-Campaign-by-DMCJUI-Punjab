@@ -6,6 +6,4 @@ coverage/
 *.log
 .env*
 !.env.example
-firebase-applet-config.json
-!firebase-applet-config.example.json
 public/assets/frames/

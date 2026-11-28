@@ -9,7 +9,6 @@ import { DEFAULT_FRAME_URL, type CampaignConfig } from '../types/campaign';
 
 interface ProfileStudioProps {
   config: CampaignConfig;
-  onDownloadComplete: () => Promise<void>;
 }
 
 interface PhotoTransform {
@@ -30,7 +29,7 @@ function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 }
 
-export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps) {
+export function ProfileStudio({ config }: ProfileStudioProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoLayerRef = useRef<HTMLCanvasElement | null>(null);
@@ -54,7 +53,6 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
   const [importError, setImportError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
 
   // Active pointers for mouse drag, single-finger pan, and two-finger pinch
@@ -522,7 +520,6 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
     isExportingRef.current = true;
     setIsExporting(true);
     setExportError(null);
-    setSyncWarning(null);
 
     try {
       const exportCanvas = document.createElement('canvas');
@@ -558,15 +555,6 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         document.body.appendChild(link);
         link.click();
         link.remove();
-      }
-
-      try {
-        await onDownloadComplete();
-      } catch (counterErr) {
-        console.warn('Supporter counter sync failed after download:', counterErr);
-        setSyncWarning(
-          'Your photo downloaded, though the live supporter counter could not sync right now.'
-        );
       }
     } catch (err) {
       console.error('Export PNG failed:', err);
@@ -686,15 +674,6 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         {(importError || exportError) && (
           <p role="alert" className="mt-3 text-xs sm:text-sm font-medium text-red-700 text-center">
             {importError || exportError}
-          </p>
-        )}
-
-        {syncWarning && (
-          <p
-            role="status"
-            className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center"
-          >
-            {syncWarning}
           </p>
         )}
 
