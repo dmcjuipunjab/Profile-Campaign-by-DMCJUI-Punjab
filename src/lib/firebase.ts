@@ -75,6 +75,10 @@ if (isFirebaseConfigured) {
   storageInstance = firebaseConfig.storageBucket
     ? getStorage(app, `gs://${firebaseConfig.storageBucket}`)
     : getStorage(app);
+} else if (typeof window !== 'undefined') {
+  console.warn(
+    'Firebase is not configured. Ensure VITE_FIREBASE_* environment variables or firebase-applet-config.json are present.'
+  );
 }
 
 export const firebaseApp = app;

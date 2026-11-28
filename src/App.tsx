@@ -6,12 +6,10 @@ import { Header } from './components/Header';
 import { ProfileStudio } from './components/ProfileStudio';
 import {
   fetchCampaignConfig,
-  fetchSupporterCount,
   incrementSupporterCount,
   readCachedConfig,
-  readCachedStats,
-  subscribeCrossTabSync,
-  subscribeVisibilityStatsPolling,
+  subscribeCrossTabConfigSync,
+  subscribeSupporterCount,
 } from './lib/campaignService';
 import { DEFAULT_CAMPAIGN_CONFIG, type CampaignConfig } from './types/campaign';
 
@@ -29,9 +27,7 @@ export default function App() {
   const [config, setConfig] = useState<CampaignConfig>(
     () => readCachedConfig()?.config ?? DEFAULT_CAMPAIGN_CONFIG
   );
-  const [supportersCount, setSupportersCount] = useState<number>(
-    () => readCachedStats()?.count ?? 0
-  );
+  const [supportersCount, setSupportersCount] = useState<number>(0);
 
   // Sync view with #admin hash navigation
   useEffect(() => {
@@ -42,29 +38,25 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Load cached/remote campaign config & supporter stats with zero onSnapshot listeners
+  // Load campaign config & subscribe to global Firestore onSnapshot counter
   useEffect(() => {
     let active = true;
     void fetchCampaignConfig().then((nextConfig) => {
       if (active) setConfig(nextConfig);
     });
-    void fetchSupporterCount().then((nextCount) => {
-      if (active) setSupportersCount(nextCount);
+
+    const unsubConfigSync = subscribeCrossTabConfigSync((nextConfig) => {
+      setConfig(nextConfig);
     });
 
-    const unsubSync = subscribeCrossTabSync({
-      onConfig: (nextConfig) => setConfig(nextConfig),
-      onStats: (nextCount) => setSupportersCount(nextCount),
-    });
-
-    const unsubPolling = subscribeVisibilityStatsPolling((nextCount) => {
-      setSupportersCount(nextCount);
+    const unsubSupporters = subscribeSupporterCount((liveCount) => {
+      setSupportersCount(liveCount);
     });
 
     return () => {
       active = false;
-      unsubSync();
-      unsubPolling();
+      unsubConfigSync();
+      unsubSupporters();
     };
   }, []);
 
@@ -86,7 +78,9 @@ export default function App() {
 
   const handleDownloadComplete = useCallback(() => {
     void incrementSupporterCount().then((updatedCount) => {
-      setSupportersCount(updatedCount);
+      if (typeof updatedCount === 'number') {
+        setSupportersCount(updatedCount);
+      }
     });
   }, []);
 

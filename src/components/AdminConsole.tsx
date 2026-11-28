@@ -56,7 +56,6 @@ import {
 import {
   fetchSupporterCount,
   writeCachedConfig,
-  writeCachedStats,
 } from '../lib/campaignService';
 import {
   formatBytes,
@@ -314,7 +313,7 @@ export default function AdminConsole({
   const handleRefreshStats = async () => {
     setIsRefreshingStats(true);
     try {
-      const fresh = await fetchSupporterCount({ forceRefresh: true });
+      const fresh = await fetchSupporterCount();
       onSupportersChanged(fresh);
     } finally {
       setIsRefreshingStats(false);
@@ -332,7 +331,6 @@ export default function AdminConsole({
         }),
         FIRESTORE_TIMEOUT_MS
       );
-      writeCachedStats(0);
       onSupportersChanged(0);
       setConfirmResetStats(false);
     } catch (err) {

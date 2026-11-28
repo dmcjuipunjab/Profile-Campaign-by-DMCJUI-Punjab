@@ -2,8 +2,9 @@ import {
   doc,
   getDoc,
   increment,
+  onSnapshot,
+  runTransaction,
   serverTimestamp,
-  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import {
@@ -12,6 +13,7 @@ import {
   FIRESTORE_TIMEOUT_MS,
   handleFirestoreError,
   isFirebaseConfigured,
+  isQuotaCooldownActive,
   isQuotaError,
   OperationType,
   triggerQuotaCooldown,
@@ -22,27 +24,19 @@ import {
   type CampaignConfig,
 } from '../types/campaign';
 
-const STATS_CACHE_KEY = 'dmc_stats_supporters_v2_cache';
+const LEGACY_STATS_CACHE_KEY = 'dmc_stats_supporters_v2_cache';
 const CONFIG_CACHE_KEY = 'dmc_campaign_config_active_cache_v2';
 const LEGACY_CONFIG_CACHE_KEY = 'dmc_campaign_config_active_cache';
 const BROADCAST_CHANNEL_NAME = 'dmc_jui_punjab_sync';
 
-export const STATS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const CONFIG_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
-
-interface CachedStats {
-  count: number;
-  cachedAt: number;
-}
 
 interface CachedConfig {
   config: CampaignConfig;
   cachedAt: number;
 }
 
-type SyncMessage =
-  | { type: 'STATS_UPDATED'; data: CachedStats }
-  | { type: 'CONFIG_UPDATED'; data: CachedConfig };
+type SyncMessage = { type: 'CONFIG_UPDATED'; data: CachedConfig };
 
 let channel: BroadcastChannel | null = null;
 function getChannel(): BroadcastChannel | null {
@@ -61,30 +55,12 @@ function broadcast(msg: SyncMessage): void {
   }
 }
 
-export function readCachedStats(): CachedStats | null {
+export function clearLegacyStatsStorage(): void {
   try {
-    const raw = localStorage.getItem(STATS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedStats;
-    if (typeof parsed.count !== 'number' || typeof parsed.cachedAt !== 'number') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function writeCachedStats(count: number): CachedStats {
-  const entry: CachedStats = {
-    count: Math.max(0, Math.floor(count)),
-    cachedAt: Date.now(),
-  };
-  try {
-    localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(entry));
+    localStorage.removeItem(LEGACY_STATS_CACHE_KEY);
   } catch {
     // Ignore storage failures
   }
-  broadcast({ type: 'STATS_UPDATED', data: entry });
-  return entry;
 }
 
 export function readCachedConfig(): CachedConfig | null {
@@ -151,35 +127,30 @@ function normalizeCampaignConfig(raw: Partial<CampaignConfig> | undefined): Camp
   };
 }
 
-export async function fetchSupporterCount(options?: {
-  forceRefresh?: boolean;
-}): Promise<number> {
-  const cached = readCachedStats();
-  if (!options?.forceRefresh && cached && Date.now() - cached.cachedAt < STATS_CACHE_TTL_MS) {
-    return cached.count;
-  }
-
+/**
+ * Fetches the global supporter download count directly from Firestore (no localStorage).
+ */
+export async function fetchSupporterCount(): Promise<number> {
+  clearLegacyStatsStorage();
   if (!isFirebaseConfigured || !db) {
-    return cached?.count ?? 0;
+    return 0;
   }
 
   const networkReady = await ensureFirestoreNetwork();
   if (!networkReady) {
-    return cached?.count ?? 0;
+    return 0;
   }
 
   const statsPath = 'stats/supporters_v2';
   try {
     const snap = await withTimeout(getDoc(doc(db, 'stats', 'supporters_v2')), FIRESTORE_TIMEOUT_MS);
-    const count = snap.exists() && typeof snap.data()?.count === 'number' ? snap.data().count : 0;
-    writeCachedStats(count);
-    return count;
+    const raw = snap.exists() ? snap.data()?.count : 0;
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
   } catch (error) {
     if (isQuotaError(error)) {
       await triggerQuotaCooldown();
-      return cached?.count ?? 0;
+      return 0;
     }
-    if (cached) return cached.count;
     try {
       handleFirestoreError(error, OperationType.GET, statsPath);
     } catch {
@@ -188,18 +159,99 @@ export async function fetchSupporterCount(options?: {
   }
 }
 
-export async function incrementSupporterCount(): Promise<number> {
-  const cached = readCachedStats();
-  const optimistic = (cached?.count ?? 0) + 1;
-  writeCachedStats(optimistic);
+/**
+ * Subscribes to real-time updates for the single global counter document (stats/supporters_v2)
+ * using Firestore onSnapshot, automatically detaching while the tab is hidden to conserve free-tier reads.
+ */
+export function subscribeSupporterCount(
+  onCount: (count: number) => void
+): () => void {
+  clearLegacyStatsStorage();
 
   if (!isFirebaseConfigured || !db) {
-    return optimistic;
+    return () => {};
+  }
+
+  const statsPath = 'stats/supporters_v2';
+  const statsRef = doc(db, 'stats', 'supporters_v2');
+  let unsubscribeSnapshot: (() => void) | null = null;
+
+  const detach = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+  };
+
+  const attach = async () => {
+    if (unsubscribeSnapshot || !db || isQuotaCooldownActive()) return;
+    const networkReady = await ensureFirestoreNetwork();
+    if (!networkReady || unsubscribeSnapshot) return;
+
+    unsubscribeSnapshot = onSnapshot(
+      statsRef,
+      (snapshot) => {
+        const raw = snapshot.exists() ? snapshot.data()?.count : 0;
+        const count =
+          typeof raw === 'number' && Number.isFinite(raw)
+            ? Math.max(0, Math.floor(raw))
+            : 0;
+        onCount(count);
+      },
+      (error) => {
+        if (isQuotaError(error)) {
+          void triggerQuotaCooldown();
+          detach();
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.GET, statsPath);
+        } catch {
+          // Structured error logged in handleFirestoreError
+        }
+      }
+    );
+  };
+
+  if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    void attach();
+  }
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      void attach();
+    } else {
+      detach();
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  return () => {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    detach();
+  };
+}
+
+/**
+ * Atomically increments the global Firestore counter (stats/supporters_v2) by +1.
+ * Uses Firestore FieldValue.increment(1) to prevent race conditions across concurrent downloads.
+ */
+export async function incrementSupporterCount(): Promise<number | null> {
+  clearLegacyStatsStorage();
+
+  if (!isFirebaseConfigured || !db) {
+    console.warn('Firestore is not configured; global supporter counter cannot be incremented.');
+    return null;
   }
 
   const networkReady = await ensureFirestoreNetwork();
   if (!networkReady) {
-    return optimistic;
+    return null;
   }
 
   const statsRef = doc(db, 'stats', 'supporters_v2');
@@ -214,48 +266,71 @@ export async function incrementSupporterCount(): Promise<number> {
       FIRESTORE_TIMEOUT_MS
     );
 
-    // Fetch updated exact count once on download so badge matches server baseline
+    // Return latest server value when available; onSnapshot also pushes it to all clients
     try {
       const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
       if (snap.exists() && typeof snap.data()?.count === 'number') {
-        const serverCount = snap.data().count;
-        writeCachedStats(serverCount);
-        return serverCount;
+        return Math.max(0, Math.floor(snap.data().count));
       }
     } catch {
-      // Keep optimistic count
+      // Rely on active onSnapshot listener
     }
-    return optimistic;
+    return null;
   } catch (error) {
+    const code = (error as { code?: string } | null)?.code || '';
     const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-    if (msg.includes('not-found') || msg.includes('no document to update')) {
+
+    if (
+      code === 'not-found' ||
+      msg.includes('not-found') ||
+      msg.includes('no document to update')
+    ) {
       try {
-        await withTimeout(
-          setDoc(statsRef, {
-            count: 1,
-            updatedAt: serverTimestamp(),
+        const nextCount = await withTimeout(
+          runTransaction(db, async (tx) => {
+            const snap = await tx.get(statsRef);
+            if (!snap.exists()) {
+              tx.set(statsRef, {
+                count: 1,
+                updatedAt: serverTimestamp(),
+              });
+              return 1;
+            }
+            const existingCount =
+              typeof snap.data()?.count === 'number'
+                ? Math.max(0, Math.floor(snap.data().count))
+                : 0;
+            tx.update(statsRef, {
+              count: increment(1),
+              updatedAt: serverTimestamp(),
+            });
+            return existingCount + 1;
           }),
           FIRESTORE_TIMEOUT_MS
         );
-        writeCachedStats(1);
-        return 1;
+        return nextCount;
       } catch (createErr) {
         if (isQuotaError(createErr)) {
           await triggerQuotaCooldown();
-        } else {
-          console.warn('Supporter stats bootstrap failed:', createErr);
+          return null;
         }
-        return optimistic;
+        try {
+          handleFirestoreError(createErr, OperationType.WRITE, statsPath);
+        } catch {
+          return null;
+        }
       }
     }
+
     if (isQuotaError(error)) {
       await triggerQuotaCooldown();
-      return optimistic;
+      return null;
     }
+
     try {
       handleFirestoreError(error, OperationType.UPDATE, statsPath);
     } catch {
-      return optimistic;
+      return null;
     }
   }
 }
@@ -302,34 +377,23 @@ export async function fetchCampaignConfig(options?: {
   }
 }
 
-export function subscribeCrossTabSync(handlers: {
-  onStats?: (count: number) => void;
-  onConfig?: (config: CampaignConfig) => void;
-}): () => void {
+export function subscribeCrossTabConfigSync(
+  onConfig: (config: CampaignConfig) => void
+): () => void {
   const ch = getChannel();
   const onMessage = (event: MessageEvent<SyncMessage>) => {
     const msg = event.data;
-    if (!msg) return;
-    if (msg.type === 'STATS_UPDATED' && handlers.onStats) {
-      handlers.onStats(msg.data.count);
-    } else if (msg.type === 'CONFIG_UPDATED' && handlers.onConfig) {
-      handlers.onConfig(msg.data.config);
+    if (msg?.type === 'CONFIG_UPDATED') {
+      onConfig(msg.data.config);
     }
   };
   ch?.addEventListener('message', onMessage);
 
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STATS_CACHE_KEY && event.newValue && handlers.onStats) {
-      try {
-        const parsed = JSON.parse(event.newValue) as CachedStats;
-        if (typeof parsed.count === 'number') handlers.onStats(parsed.count);
-      } catch {
-        // Ignore
-      }
-    } else if (event.key === CONFIG_CACHE_KEY && event.newValue && handlers.onConfig) {
+    if (event.key === CONFIG_CACHE_KEY && event.newValue) {
       try {
         const parsed = JSON.parse(event.newValue) as CachedConfig;
-        if (parsed.config) handlers.onConfig(parsed.config);
+        if (parsed.config) onConfig(parsed.config);
       } catch {
         // Ignore
       }
@@ -340,41 +404,5 @@ export function subscribeCrossTabSync(handlers: {
   return () => {
     ch?.removeEventListener('message', onMessage);
     window.removeEventListener('storage', onStorage);
-  };
-}
-
-export function subscribeVisibilityStatsPolling(
-  onUpdate: (count: number) => void
-): () => void {
-  let lastCheckedAt = 0;
-
-  const maybePoll = async () => {
-    if (document.visibilityState !== 'visible') return;
-    const now = Date.now();
-    if (now - lastCheckedAt < STATS_CACHE_TTL_MS) return;
-    const cached = readCachedStats();
-    if (cached && now - cached.cachedAt < STATS_CACHE_TTL_MS) {
-      lastCheckedAt = cached.cachedAt;
-      return;
-    }
-    lastCheckedAt = now;
-    const count = await fetchSupporterCount();
-    onUpdate(count);
-  };
-
-  const intervalId = window.setInterval(() => {
-    void maybePoll();
-  }, STATS_CACHE_TTL_MS);
-
-  const onVisibilityChange = () => {
-    if (document.visibilityState === 'visible') {
-      void maybePoll();
-    }
-  };
-  document.addEventListener('visibilitychange', onVisibilityChange);
-
-  return () => {
-    window.clearInterval(intervalId);
-    document.removeEventListener('visibilitychange', onVisibilityChange);
   };
 }
