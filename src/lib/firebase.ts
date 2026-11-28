@@ -1,9 +1,10 @@
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   disableNetwork,
   doc,
   enableNetwork,
   getDocFromServer,
+  getFirestore,
   initializeFirestore,
   memoryLocalCache,
   type Firestore,
@@ -31,21 +32,47 @@ function readFallbackConfig(): LocalFirebaseConfig {
   return entry as LocalFirebaseConfig;
 }
 
+function cleanEnvValue(value: string | undefined): string {
+  if (!value) return '';
+  return value.trim().replace(/^['"]|['"]$/g, '');
+}
+
 const fallbackConfig = readFallbackConfig();
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || fallbackConfig.apiKey || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || fallbackConfig.authDomain || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || fallbackConfig.storageBucket || '',
+  apiKey: cleanEnvValue(import.meta.env.VITE_FIREBASE_API_KEY) || fallbackConfig.apiKey || '',
+  authDomain:
+    cleanEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || fallbackConfig.authDomain || '',
+  projectId:
+    cleanEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID) || fallbackConfig.projectId || '',
+  storageBucket:
+    cleanEnvValue(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) ||
+    fallbackConfig.storageBucket ||
+    '',
   messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || fallbackConfig.messagingSenderId || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || fallbackConfig.appId || '',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || fallbackConfig.measurementId || '',
+    cleanEnvValue(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
+    fallbackConfig.messagingSenderId ||
+    '',
+  appId: cleanEnvValue(import.meta.env.VITE_FIREBASE_APP_ID) || fallbackConfig.appId || '',
+  measurementId:
+    cleanEnvValue(import.meta.env.VITE_FIREBASE_MEASUREMENT_ID) ||
+    fallbackConfig.measurementId ||
+    '',
 };
 
+const envDatabaseId =
+  cleanEnvValue(import.meta.env.VITE_FIREBASE_DATABASE_ID) ||
+  cleanEnvValue(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID);
+
+const rawDatabaseId =
+  envDatabaseId ||
+  fallbackConfig.firestoreDatabaseId ||
+  (firebaseConfig.projectId === 'extended-brace-74cnq'
+    ? 'ai-studio-ee9d48e4-c2d2-429f-ac89-39064bc20550'
+    : '');
+
 const FIRESTORE_DATABASE_ID =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID || fallbackConfig.firestoreDatabaseId || undefined;
+  rawDatabaseId && rawDatabaseId !== '(default)' ? rawDatabaseId : undefined;
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
@@ -55,20 +82,28 @@ let app: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
 
 if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-  dbInstance = initializeFirestore(
-    app,
-    {
-      localCache: memoryLocalCache(),
-      experimentalAutoDetectLongPolling: true,
-    },
-    FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
-      ? FIRESTORE_DATABASE_ID
-      : undefined
-  );
+  try {
+    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+    try {
+      dbInstance = initializeFirestore(
+        app,
+        {
+          localCache: memoryLocalCache(),
+          experimentalAutoDetectLongPolling: true,
+        },
+        FIRESTORE_DATABASE_ID
+      );
+    } catch {
+      dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID || '(default)');
+    }
+  } catch (err) {
+    console.error('Firebase initialization failed:', err);
+    app = null;
+    dbInstance = null;
+  }
 } else if (typeof window !== 'undefined') {
   console.warn(
-    'Firebase is not configured. Ensure VITE_FIREBASE_* environment variables or firebase-applet-config.json are present.'
+    'Firebase Web SDK is not configured. Set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID, and VITE_FIREBASE_APP_ID.'
   );
 }
 

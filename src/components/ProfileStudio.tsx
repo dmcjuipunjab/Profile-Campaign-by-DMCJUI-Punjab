@@ -35,6 +35,7 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoLayerRef = useRef<HTMLCanvasElement | null>(null);
   const exportPhotoLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const isExportingRef = useRef(false);
 
   const [frameImage, setFrameImage] = useState<HTMLImageElement | null>(null);
   const [cutoutAnalysis, setCutoutAnalysis] = useState<FrameCutoutAnalysis | null>(null);
@@ -53,6 +54,7 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
   const [importError, setImportError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
 
   // Active pointers for mouse drag, single-finger pan, and two-finger pinch
@@ -516,9 +518,11 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
   }, [previewDataUrl]);
 
   const handleDownloadPng = async () => {
-    if (!frameImage || !userPhoto || isExporting) return;
+    if (!frameImage || !userPhoto || isExportingRef.current) return;
+    isExportingRef.current = true;
     setIsExporting(true);
     setExportError(null);
+    setSyncWarning(null);
 
     try {
       const exportCanvas = document.createElement('canvas');
@@ -559,24 +563,16 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
       try {
         await onDownloadComplete();
       } catch (counterErr) {
-        console.error('Failed to increment global supporter counter:', counterErr);
-        let detail = 'Your photo downloaded, but the live supporter counter could not sync with Firestore.';
-        if (counterErr instanceof Error) {
-          try {
-            const parsed = JSON.parse(counterErr.message) as { error?: string };
-            if (parsed?.error) detail = `Your photo downloaded, but counter sync failed: ${parsed.error}`;
-          } catch {
-            if (counterErr.message) {
-              detail = `Your photo downloaded, but counter sync failed: ${counterErr.message}`;
-            }
-          }
-        }
-        setExportError(detail);
+        console.warn('Supporter counter sync failed after download:', counterErr);
+        setSyncWarning(
+          'Your photo downloaded, though the live supporter counter could not sync right now.'
+        );
       }
     } catch (err) {
       console.error('Export PNG failed:', err);
       setExportError('Could not export PNG. Please verify your photo and try again.');
     } finally {
+      isExportingRef.current = false;
       setIsExporting(false);
     }
   };
@@ -690,6 +686,15 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         {(importError || exportError) && (
           <p role="alert" className="mt-3 text-xs sm:text-sm font-medium text-red-700 text-center">
             {importError || exportError}
+          </p>
+        )}
+
+        {syncWarning && (
+          <p
+            role="status"
+            className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center"
+          >
+            {syncWarning}
           </p>
         )}
 

@@ -3,6 +3,7 @@ import {
   getDoc,
   increment,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
@@ -159,6 +160,27 @@ export async function fetchSupporterCount(): Promise<number> {
   }
 }
 
+async function ensureStatsDocumentInitialized(): Promise<void> {
+  if (!db) return;
+  const statsRef = doc(db, 'stats', 'supporters_v2');
+  try {
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(statsRef);
+        if (!snap.exists()) {
+          tx.set(statsRef, {
+            count: 0,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }),
+      FIRESTORE_TIMEOUT_MS
+    );
+  } catch {
+    // Non-fatal: onSnapshot and incrementSupporterCount handle missing docs safely
+  }
+}
+
 /**
  * Subscribes to real-time updates for the single global counter document (stats/supporters_v2)
  * using Firestore onSnapshot, automatically detaching while the tab is hidden to conserve free-tier reads.
@@ -176,6 +198,7 @@ export function subscribeSupporterCount(
   const statsRef = doc(db, 'stats', 'supporters_v2');
   let unsubscribeSnapshot: (() => void) | null = null;
   let disposed = false;
+  let initAttempted = false;
 
   const detach = () => {
     if (unsubscribeSnapshot) {
@@ -192,6 +215,12 @@ export function subscribeSupporterCount(
     unsubscribeSnapshot = onSnapshot(
       statsRef,
       (snapshot) => {
+        if (!snapshot.exists() && !initAttempted) {
+          initAttempted = true;
+          void ensureStatsDocumentInitialized();
+          onCount(0);
+          return;
+        }
         const raw = snapshot.exists() ? snapshot.data()?.count : 0;
         const count =
           typeof raw === 'number' && Number.isFinite(raw)

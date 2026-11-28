@@ -94,8 +94,7 @@ service cloud.firestore {
     match /stats/supporters_v2 {
       allow get: if true;
       allow list: if false;
-      allow create: if isValidStatsCreate(incoming())
-        && (isAdmin() || incoming().count == 1);
+      allow create: if isValidStatsCreate(incoming());
       allow update: if resource != null
         && isValidStatsUpdate(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
