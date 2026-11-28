@@ -1,5 +1,4 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth, type User } from 'firebase/auth';
 import {
   disableNetwork,
   doc,
@@ -9,7 +8,6 @@ import {
   memoryLocalCache,
   type Firestore,
 } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 interface LocalFirebaseConfig {
   projectId?: string;
@@ -49,18 +47,12 @@ const firebaseConfig = {
 const FIRESTORE_DATABASE_ID =
   import.meta.env.VITE_FIREBASE_DATABASE_ID || fallbackConfig.firestoreDatabaseId || undefined;
 
-export const ADMIN_EMAIL = (
-  import.meta.env.VITE_ADMIN_EMAIL || 'juipunjabofficial@gmail.com'
-).toLowerCase();
-
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
 );
 
 let app: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
-let authInstance: Auth | null = null;
-let storageInstance: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
@@ -71,10 +63,6 @@ if (isFirebaseConfigured) {
       ? FIRESTORE_DATABASE_ID
       : undefined
   );
-  authInstance = getAuth(app);
-  storageInstance = firebaseConfig.storageBucket
-    ? getStorage(app, `gs://${firebaseConfig.storageBucket}`)
-    : getStorage(app);
 } else if (typeof window !== 'undefined') {
   console.warn(
     'Firebase is not configured. Ensure VITE_FIREBASE_* environment variables or firebase-applet-config.json are present.'
@@ -83,15 +71,6 @@ if (isFirebaseConfigured) {
 
 export const firebaseApp = app;
 export const db = dbInstance;
-export const auth = authInstance;
-export const storage = storageInstance;
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-export function isVerifiedAdminUser(user: User | null | undefined): boolean {
-  if (!user || !user.email || !user.emailVerified) return false;
-  return user.email.toLowerCase() === ADMIN_EMAIL;
-}
 
 export enum OperationType {
   CREATE = 'create',
@@ -124,20 +103,15 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const currentUser = authInstance?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: currentUser?.uid ?? null,
-      email: currentUser?.email ?? null,
-      emailVerified: currentUser?.emailVerified ?? null,
-      isAnonymous: currentUser?.isAnonymous ?? null,
-      tenantId: currentUser?.tenantId ?? null,
-      providerInfo:
-        currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      userId: null,
+      email: null,
+      emailVerified: null,
+      isAnonymous: null,
+      tenantId: null,
+      providerInfo: [],
     },
     operationType,
     path,

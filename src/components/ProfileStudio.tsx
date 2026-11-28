@@ -9,7 +9,7 @@ import { DEFAULT_FRAME_URL, type CampaignConfig } from '../types/campaign';
 
 interface ProfileStudioProps {
   config: CampaignConfig;
-  onDownloadComplete: () => void;
+  onDownloadComplete: () => Promise<void>;
 }
 
 interface PhotoTransform {
@@ -556,7 +556,11 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         link.remove();
       }
 
-      onDownloadComplete();
+      try {
+        await onDownloadComplete();
+      } catch (counterErr) {
+        console.error('Failed to increment global supporter counter:', counterErr);
+      }
     } catch (err) {
       console.error('Export PNG failed:', err);
       setExportError('Could not export PNG. Please verify your photo and try again.');

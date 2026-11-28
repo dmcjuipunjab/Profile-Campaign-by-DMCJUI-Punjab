@@ -1,12 +1,10 @@
 interface HeaderProps {
   supportersCount: number;
-  currentView: 'studio' | 'admin';
   onNavigateStudio: () => void;
 }
 
 export function Header({
   supportersCount,
-  currentView,
   onNavigateStudio,
 }: HeaderProps) {
   return (
@@ -30,11 +28,7 @@ export function Header({
               e.preventDefault();
               onNavigateStudio();
             }}
-            className={`text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors px-1.5 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064E3B] ${
-              currentView === 'studio'
-                ? 'text-[#064E3B] underline underline-offset-8 decoration-2 decoration-[#064E3B]'
-                : 'text-[#141D18]/75 hover:text-[#141D18]'
-            }`}
+            className="text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors px-1.5 py-1 rounded-md text-[#064E3B] underline underline-offset-8 decoration-2 decoration-[#064E3B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064E3B]"
           >
             Profile Studio
           </a>

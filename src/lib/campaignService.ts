@@ -3,9 +3,8 @@ import {
   getDoc,
   increment,
   onSnapshot,
-  runTransaction,
   serverTimestamp,
-  updateDoc,
+  setDoc,
 } from 'firebase/firestore';
 import {
   db,
@@ -175,6 +174,7 @@ export function subscribeSupporterCount(
   const statsPath = 'stats/supporters_v2';
   const statsRef = doc(db, 'stats', 'supporters_v2');
   let unsubscribeSnapshot: (() => void) | null = null;
+  let disposed = false;
 
   const detach = () => {
     if (unsubscribeSnapshot) {
@@ -184,9 +184,9 @@ export function subscribeSupporterCount(
   };
 
   const attach = async () => {
-    if (unsubscribeSnapshot || !db || isQuotaCooldownActive()) return;
+    if (disposed || unsubscribeSnapshot || !db || isQuotaCooldownActive()) return;
     const networkReady = await ensureFirestoreNetwork();
-    if (!networkReady || unsubscribeSnapshot) return;
+    if (disposed || !networkReady || unsubscribeSnapshot) return;
 
     unsubscribeSnapshot = onSnapshot(
       statsRef,
@@ -230,6 +230,7 @@ export function subscribeSupporterCount(
   }
 
   return () => {
+    disposed = true;
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }
@@ -239,19 +240,20 @@ export function subscribeSupporterCount(
 
 /**
  * Atomically increments the global Firestore counter (stats/supporters_v2) by +1.
- * Uses Firestore FieldValue.increment(1) to prevent race conditions across concurrent downloads.
+ * Uses setDoc(..., { merge: true }) with FieldValue.increment(1) so both initial
+ * document creation (0 -> 1) and concurrent updates (N -> N + 1) succeed atomically
+ * in a single round trip without read-before-write races or update-on-missing errors.
  */
-export async function incrementSupporterCount(): Promise<number | null> {
+export async function incrementSupporterCount(): Promise<number> {
   clearLegacyStatsStorage();
 
   if (!isFirebaseConfigured || !db) {
-    console.warn('Firestore is not configured; global supporter counter cannot be incremented.');
-    return null;
+    throw new Error('Firebase Firestore is not configured.');
   }
 
   const networkReady = await ensureFirestoreNetwork();
   if (!networkReady) {
-    return null;
+    throw new Error('Firestore network is temporarily unavailable due to quota cooldown.');
   }
 
   const statsRef = doc(db, 'stats', 'supporters_v2');
@@ -259,79 +261,27 @@ export async function incrementSupporterCount(): Promise<number | null> {
 
   try {
     await withTimeout(
-      updateDoc(statsRef, {
-        count: increment(1),
-        updatedAt: serverTimestamp(),
-      }),
+      setDoc(
+        statsRef,
+        {
+          count: increment(1),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
       FIRESTORE_TIMEOUT_MS
     );
 
-    // Return latest server value when available; onSnapshot also pushes it to all clients
-    try {
-      const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
-      if (snap.exists() && typeof snap.data()?.count === 'number') {
-        return Math.max(0, Math.floor(snap.data().count));
-      }
-    } catch {
-      // Rely on active onSnapshot listener
+    const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
+    if (snap.exists() && typeof snap.data()?.count === 'number') {
+      return Math.max(0, Math.floor(snap.data().count));
     }
-    return null;
+    return 1;
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code || '';
-    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-
-    if (
-      code === 'not-found' ||
-      msg.includes('not-found') ||
-      msg.includes('no document to update')
-    ) {
-      try {
-        const nextCount = await withTimeout(
-          runTransaction(db, async (tx) => {
-            const snap = await tx.get(statsRef);
-            if (!snap.exists()) {
-              tx.set(statsRef, {
-                count: 1,
-                updatedAt: serverTimestamp(),
-              });
-              return 1;
-            }
-            const existingCount =
-              typeof snap.data()?.count === 'number'
-                ? Math.max(0, Math.floor(snap.data().count))
-                : 0;
-            tx.update(statsRef, {
-              count: increment(1),
-              updatedAt: serverTimestamp(),
-            });
-            return existingCount + 1;
-          }),
-          FIRESTORE_TIMEOUT_MS
-        );
-        return nextCount;
-      } catch (createErr) {
-        if (isQuotaError(createErr)) {
-          await triggerQuotaCooldown();
-          return null;
-        }
-        try {
-          handleFirestoreError(createErr, OperationType.WRITE, statsPath);
-        } catch {
-          return null;
-        }
-      }
-    }
-
     if (isQuotaError(error)) {
       await triggerQuotaCooldown();
-      return null;
     }
-
-    try {
-      handleFirestoreError(error, OperationType.UPDATE, statsPath);
-    } catch {
-      return null;
-    }
+    handleFirestoreError(error, OperationType.WRITE, statsPath);
   }
 }
 

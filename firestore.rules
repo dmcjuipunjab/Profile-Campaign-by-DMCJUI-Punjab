@@ -96,7 +96,8 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidStatsCreate(incoming())
         && (isAdmin() || incoming().count == 1);
-      allow update: if isValidStatsUpdate(incoming())
+      allow update: if resource != null
+        && isValidStatsUpdate(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
         && (
           isAdmin()
