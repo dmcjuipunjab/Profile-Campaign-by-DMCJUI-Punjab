@@ -10,6 +10,7 @@ import {
   db,
   ensureFirestoreNetwork,
   FIRESTORE_TIMEOUT_MS,
+  FIRESTORE_WRITE_TIMEOUT_MS,
   handleFirestoreError,
   isFirebaseConfigured,
   isQuotaCooldownActive,
@@ -248,7 +249,9 @@ export async function incrementSupporterCount(): Promise<number | null> {
   clearLegacyStatsStorage();
 
   if (!isFirebaseConfigured || !db) {
-    throw new Error('Firebase Firestore is not configured.');
+    throw new Error(
+      'Firebase is not configured. Add VITE_FIREBASE_* environment variables to your deployment.'
+    );
   }
 
   const networkReady = await ensureFirestoreNetwork();
@@ -269,17 +272,8 @@ export async function incrementSupporterCount(): Promise<number | null> {
         },
         { merge: true }
       ),
-      FIRESTORE_TIMEOUT_MS
+      FIRESTORE_WRITE_TIMEOUT_MS
     );
-
-    try {
-      const snap = await withTimeout(getDoc(statsRef), FIRESTORE_TIMEOUT_MS);
-      if (snap.exists() && typeof snap.data()?.count === 'number') {
-        return Math.max(0, Math.floor(snap.data().count));
-      }
-    } catch {
-      // onSnapshot listener updates the live count automatically
-    }
     return null;
   } catch (error) {
     if (isQuotaError(error)) {

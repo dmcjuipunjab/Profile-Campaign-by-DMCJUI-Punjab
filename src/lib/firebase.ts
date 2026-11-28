@@ -126,6 +126,8 @@ export function handleFirestoreError(
 const QUOTA_COOLDOWN_KEY = 'dmc_firestore_quota_cooldown_until';
 const QUOTA_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
 export const FIRESTORE_TIMEOUT_MS = 4500;
+export const FIRESTORE_WRITE_TIMEOUT_MS = 15000;
+let networkDisabledByCooldown = false;
 
 export function isQuotaError(error: unknown): boolean {
   const message =
@@ -161,6 +163,7 @@ export async function triggerQuotaCooldown(): Promise<void> {
   if (dbInstance) {
     try {
       await disableNetwork(dbInstance);
+      networkDisabledByCooldown = true;
     } catch {
       // Ignore network toggle errors
     }
@@ -170,10 +173,13 @@ export async function triggerQuotaCooldown(): Promise<void> {
 export async function ensureFirestoreNetwork(): Promise<boolean> {
   if (!dbInstance) return false;
   if (isQuotaCooldownActive()) return false;
-  try {
-    await enableNetwork(dbInstance);
-  } catch {
-    // Ignore if already enabled
+  if (networkDisabledByCooldown) {
+    try {
+      await enableNetwork(dbInstance);
+      networkDisabledByCooldown = false;
+    } catch {
+      // Ignore if already enabled
+    }
   }
   return true;
 }

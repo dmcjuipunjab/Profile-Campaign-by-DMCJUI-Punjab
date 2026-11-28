@@ -560,9 +560,18 @@ export function ProfileStudio({ config, onDownloadComplete }: ProfileStudioProps
         await onDownloadComplete();
       } catch (counterErr) {
         console.error('Failed to increment global supporter counter:', counterErr);
-        setExportError(
-          'Your photo downloaded, but the live supporter counter could not reach Firestore.'
-        );
+        let detail = 'Your photo downloaded, but the live supporter counter could not sync with Firestore.';
+        if (counterErr instanceof Error) {
+          try {
+            const parsed = JSON.parse(counterErr.message) as { error?: string };
+            if (parsed?.error) detail = `Your photo downloaded, but counter sync failed: ${parsed.error}`;
+          } catch {
+            if (counterErr.message) {
+              detail = `Your photo downloaded, but counter sync failed: ${counterErr.message}`;
+            }
+          }
+        }
+        setExportError(detail);
       }
     } catch (err) {
       console.error('Export PNG failed:', err);
