@@ -6,7 +6,7 @@ import { Header } from './components/Header';
 import { ProfileStudio } from './components/ProfileStudio';
 import {
   incrementSupporterCount,
-  readCachedSupporterCount,
+  readSupporterCount,
   subscribeSupporterCount,
 } from './lib/supporterCounter';
 import { DEFAULT_CAMPAIGN_CONFIG } from './types/campaign';
@@ -14,7 +14,7 @@ import { DEFAULT_CAMPAIGN_CONFIG } from './types/campaign';
 export default function App() {
   const config = DEFAULT_CAMPAIGN_CONFIG;
   const [supporterCount, setSupporterCount] = useState<number>(() =>
-    readCachedSupporterCount()
+    readSupporterCount()
   );
 
   useEffect(() => {
@@ -25,9 +25,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleDownloadComplete = useCallback(async () => {
-    const updatedCount = await incrementSupporterCount();
-    setSupporterCount(updatedCount);
+  const handleDownloadComplete = useCallback(() => {
+    setSupporterCount(incrementSupporterCount());
   }, []);
 
   return (
