@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "SupporterStats": {
+      "title": "SupporterStats",
+      "description": "Aggregate supporter download counter stored at stats/supporters_v2",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "description": "Total profile image downloads starting from 0"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["count", "updatedAt"]
+    },
+    "CampaignConfig": {
+      "title": "CampaignConfig",
+      "description": "Active campaign branding, active frame URL, and slideshow photo URLs",
+      "type": "object",
+      "properties": {
+        "eyebrow": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "headlineLine1": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "headlineLine2": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "meta": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "activeFrameUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "slideUrls": {
+          "type": "array",
+          "description": "Ordered list of background slideshow JPEG URLs (max 50)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "eyebrow",
+        "headlineLine1",
+        "headlineLine2",
+        "activeFrameUrl",
+        "slideUrls",
+        "updatedAt"
+      ]
+    },
+    "CampaignFrame": {
+      "title": "CampaignFrame",
+      "description": "Transparent RGBA PNG campaign frame asset metadata",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "width",
+        "height",
+        "sizeBytes",
+        "createdAt",
+        "createdBy"
+      ]
+    },
+    "GalleryImage": {
+      "title": "GalleryImage",
+      "description": "Compressed JPEG background slideshow asset metadata",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "storagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg"]
+        },
+        "includedInSlider": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "title",
+        "url",
+        "storagePath",
+        "width",
+        "height",
+        "sizeBytes",
+        "mimeType",
+        "includedInSlider",
+        "createdAt",
+        "createdBy"
+      ]
+    }
+  },
+  "firestore": {
+    "/stats/supporters_v2": {
+      "schema": { "$ref": "#/entities/SupporterStats" },
+      "description": "Live supporter download counter"
+    },
+    "/campaign_config/active": {
+      "schema": { "$ref": "#/entities/CampaignConfig" },
+      "description": "Active campaign branding, frame URL, and slideshow URLs"
+    },
+    "/campaign_frames/{frameId}": {
+      "schema": { "$ref": "#/entities/CampaignFrame" },
+      "description": "Transparent PNG campaign frame library"
+    },
+    "/gallery_images/{imageId}": {
+      "schema": { "$ref": "#/entities/GalleryImage" },
+      "description": "Optimized JPEG background gathering photos"
+    }
+  }
+}

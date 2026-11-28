@@ -1,0 +1,6 @@
+{
+  "name": "DMC JUI Punjab — Official Profile Campaign Studio",
+  "description": "Official interactive 1:1 profile campaign frame studio for DMC JUI Punjab supporters, featuring direct-on-canvas photo adjustment, high-resolution PNG export, and campaign administration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
