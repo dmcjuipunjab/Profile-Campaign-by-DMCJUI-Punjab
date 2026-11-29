@@ -1,7 +1,7 @@
 // Manually adjust this starting value anytime to update the displayed Supporter base count.
-export const SUPPORTER_BASE_COUNT = 1275;
+export const SUPPORTER_BASE_COUNT = 2385;
 
-const LOCAL_INCREMENTS_KEY = 'dmc_supporter_local_increments_v1';
+const LOCAL_INCREMENTS_KEY = `dmc_supporter_local_increments_${SUPPORTER_BASE_COUNT}`;
 const BROADCAST_CHANNEL_NAME = 'dmc_supporter_sync';
 
 function parseIncrements(raw: string | null): number {
